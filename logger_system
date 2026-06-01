@@ -1,0 +1,111 @@
+#include <Adafruit_MAX31856.h>
+#include "time.h"
+
+// -> logger_system
+  /**
+    в данном блоке будет реализовываться системы считывания данных с весов и термопары,
+    а также будет реализована запись получаемых данных в файловую систему, excel, google-sheets
+  */
+
+  /**
+    для того чтобы считывать данные с весов воспользуемся интервальным чтением,
+    при помощи таймеров, в следствие чего пометим переменные weight и temperature
+    модификатором volatile, а также создам две переменные типа hw_timer_t и создадим
+    переменные типа bool flag_read_weight и flag_read_temperature с модификатором volatile.
+  */
+
+  volatile float weight = 0;
+  hw_timer_t* weight_timer_read = NULL;
+  volatile bool flag_read_weight = false;
+
+  volatile float temperature = 0;
+  hw_timer_t* temperature_timer_read = NULL;
+  volatile bool flag_read_temperature = false;
+
+  /**
+    для того чтобы считывать данные с весов нужна плата преобразователь RS232-TTL,
+    а также для того чтобы принимать входящие данные реализуем дополнительную функцию,
+    которая будет настраивать последовательный порт Serial1, используя пины GPIO16 - RX,
+    GPIO17 - TX
+  */
+
+  #define RX_PIN 16
+  #define TX_PIN 17
+
+  void IRAM_ATTR change_flag_weight() {
+    flag_read_weight = true;
+  }
+
+  void timer_weight_inizialize_function() {
+    weight_timer_read = timerBegin(1000000);
+    timerAttachInterrupt(weight_timer_read, &change_flag_weight);
+    timerAlarm(weight_timer_read, 2000000, true, 0);
+    timerStart(weight_timer_read);
+  }
+
+  void IRAM_ATTR change_flag_temperature() {
+    flag_read_temperature = true;
+  }
+
+  void timer_temperature_inizialize_function() {
+    temperature_timer_read = timerBegin(1000000);
+    timerAttachInterrupt(temperature_timer_read, &change_flag_temperature);
+    timerAlarm(temperature_timer_read, 2000000, true, 0);
+    timerStart(temperature_timer_read);
+  }
+
+  void setup_serial_port_function() {
+    Serial1.begin(9600, SERIAL_8N1, RX_PIN, TX_PIN);
+  }
+
+  void read_weight_function() {
+    if (Serial1.available() > 0) {
+      if (flag_read_weight) {
+        flag_read_weight = false;
+        weight = Serial1.readStringUntil('\n').toFloat();
+      }
+    }
+  } 
+
+  /**
+    Для того чтобы считывать данные термопары необходимо к Esp32
+    подключить плату MAX31856, а также в прошивке создать объект
+    Adafruit_MAX31856 termocouple() для того чтобы настроить драйвер
+    этой платы указав пины для протокола SPI по которому будет происходить
+    передача данных
+  */
+  #define MAX_SCK_PIN 18
+  #define MAX_SDO_PIN 19
+  #define MAX_SDI_PIN 23
+  #define MAX_CS_PIN 5
+
+  Adafruit_MAX31856 termocouple = 
+    Adafruit_MAX31856(MAX_CS_PIN, MAX_SDI_PIN, MAX_SDO_PIN, MAX_SCK_PIN);
+
+  void read_temperature_function() {
+    if (flag_read_temperature) {
+      flag_read_temperature = false;
+      temperature = termocouple.readThermocoupleTemperature();
+    }
+  }
+// -> logger_system
+
+void setup() {
+  Serial.begin(115200);
+  setup_serial_port_function();
+
+  if (!termocouple.begin()) {
+    Serial.println("ОШИБКА: MAX31856 не найден!");
+    while (1) {
+      delay(1000);
+    }
+  }
+  termocouple.setThermocoupleType(MAX31856_TCTYPE_K);
+
+}
+
+void loop() {
+  read_weight_function();
+  read_temperature_function();
+  delay(100);
+}
