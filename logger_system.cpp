@@ -3,6 +3,7 @@
 #include <Adafruit_MAX31856.h>
 #include "time.h"
 #include <HTTPClient.h>
+#include <ArduinoJson.h>
 
 // -> logger_system
   /**
